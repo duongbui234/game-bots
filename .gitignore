@@ -10,3 +10,4 @@ calib*.json
 .DS_Store
 .idea/
 .vscode/
+!**/testdata/*.png

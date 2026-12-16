@@ -11,11 +11,14 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"image"
+	_ "image/png"
 	"os"
 	"strings"
 
 	"github.com/duongbui234/game-bots/block-blast/engine"
 	"github.com/duongbui234/game-bots/block-blast/solver"
+	"github.com/duongbui234/game-bots/block-blast/vision"
 )
 
 type out struct {
@@ -32,6 +35,7 @@ type out struct {
 }
 
 func main() {
+	imgPath := flag.String("img", "", "ảnh chụp màn hình (PNG): đọc bàn + 3 khối từ ảnh, bỏ qua -board/-pieces")
 	boardPath := flag.String("board", "", "file bàn 8 dòng ('#' = có khối, '.' = trống); bỏ trống = bàn rỗng")
 	pieces := flag.String("pieces", "", "3 khối, cách nhau dấu phẩy: tên (O3, I5h...) hoặc hình vẽ '##/#.'")
 	combo := flag.Int("combo", 0, "mức combo hiện tại")
@@ -50,13 +54,27 @@ func main() {
 		check(err)
 	}
 	var h engine.Hand
+	if *imgPath != "" {
+		f, err := os.Open(*imgPath)
+		check(err)
+		img, _, err := image.Decode(f)
+		f.Close()
+		check(err)
+		res, err := vision.Parse(img, set, vision.DefaultParams())
+		check(err)
+		b, h = engine.Board(res.Board), res.Pieces
+		if !*asJSON {
+			fmt.Printf("Đọc từ ảnh: khối %q %q %q\n%s\n", res.PieceArt[0], res.PieceArt[1], res.PieceArt[2], b)
+		}
+		*pieces = ""
+	}
 	parts := strings.Split(*pieces, ",")
 	if len(parts) > 3 {
 		check(fmt.Errorf("tối đa 3 khối"))
 	}
 	for i, s := range parts {
 		s = strings.TrimSpace(s)
-		if s == "" || s == "-" {
+		if *imgPath != "" || s == "" || s == "-" {
 			continue
 		}
 		if p, ok := set.ByName[s]; ok {

@@ -1,11 +1,12 @@
 # block-blast
 
-Bot tự chơi Block Blast (bàn 8x8, mỗi lượt 3 khối). Đã có: **simulator + solver + self-play** và phần hình học để kéo thả. Chưa có: vision (đọc bàn và 3 khối từ ảnh chụp), vòng lặp chơi trên máy thật.
+Bot tự chơi Block Blast (bàn 8x8, mỗi lượt 3 khối). Đã có: **simulator + solver + self-play**, **vision** (đọc bàn và 3 khối từ ảnh chụp) và phần hình học để kéo thả. Chưa có: vòng lặp chơi trên máy thật.
 
 ```
 engine/       board bitboard, bộ khối, luật tính điểm + combo
 solver/       search mọi thứ tự × mọi vị trí, heuristic, lookahead (expectimax rút gọn)
 sim/          harness self-play song song
+vision/       đọc bàn + khay từ ảnh chụp
 control/      hình học màn hình: bàn, ô, slot, drag offset
 cmd/selfplay  so sánh các preset heuristic
 cmd/solve     CLI: bàn + 3 khối + combo hiện tại -> thứ tự đặt (điểm nối với vision)
@@ -85,13 +86,28 @@ Nhận xét: với công thức điểm này, gần như toàn bộ điểm đ�
 
 Kết luận: không có khác biệt đo được. Lý do: các trọng số sống sót (DeadRisk, holes, chỗ cho khối lớn, và với lookahead là phạt game over trong các bộ khối mẫu) đã lớn hơn nhiều so với thưởng giữ chuỗi, nên bot vốn đã tự bỏ chuỗi khi bàn chật (khoảng 1 lần vỡ chuỗi / 100 nước). Bản có danger bỏ chuỗi nhiều hơn một chút (0.40 vs 0.30 lần /100 nước với lookahead), sống thêm vài lượt nhưng điểm mỗi lượt thấp hơn, hoà nhau. Tham số để mặc định tắt (`ComboDanger = 0`), preset `safe-danger`, `combo-danger` trong `cmd/selfplay`. Đáng thử lại khi biết luật combo thật của app.
 
-## Kế hoạch vision (chưa làm)
+## Vision (`vision/`)
 
-1. **Calibration một lần**: chụp màn hình lúc bàn trống, tìm khung bàn 8x8 (vùng vuông lớn, màu nền ô trống đồng nhất) → toạ độ góc + kích thước ô. Vùng 3 khối chờ là dải dưới bàn, chia 3 slot đều. Lưu vào `calib.json` theo độ phân giải máy.
-2. **Đọc bàn**: lấy mẫu màu ở tâm mỗi ô (vài pixel trung bình), so với màu ô trống (khoảng cách màu / độ sáng + saturation). Khối có màu sặc sỡ, ô trống xanh tối → ngưỡng đơn giản là đủ.
-3. **Đọc khối chờ**: khối chờ vẽ nhỏ hơn. Trong mỗi slot, tìm bounding box các pixel "có màu", ước lượng kích thước ô nhỏ (từ calibration), chia lưới → ra hình, khớp với `DefaultShapes` (hoặc truyền hình tự do vào solver).
-4. **Đọc combo**: OCR chữ "Combo N" thì khó hơn; thay vào đó bot **tự theo dõi** combo bằng `engine.Rules` (vì bot biết mỗi nước có clear hay không). Đọc điểm (OCR) chỉ để kiểm tra công thức điểm.
-5. Kiểm tra sau mỗi nước: bàn đọc được phải khớp bàn simulator dự đoán; lệch thì đọc lại.
+Đọc bàn 8x8 và 3 khối chờ từ một ảnh chụp, không phụ thuộc độ phân giải:
+
+1. Màu nền = màu xuất hiện nhiều nhất.
+2. Bàn = dải hàng dài nhất mà ≥60% pixel khác màu nền, rồi cột tương tự trong dải đó (cho phép hở vài pixel vì viền sáng của khối gần màu nền). Trừ viền 1.8% để ra lưới 8x8.
+3. Ô: trung bình màu vùng giữa ô, đo chroma (max−min RGB). Ô trống xám đục, ô có khối đậm sắc → tách 2 nhóm bằng Otsu; nếu 2 nhóm chênh quá ít (bàn toàn trống / toàn đầy) thì dùng ngưỡng tuyệt đối.
+4. Khay: dải dưới bàn chia 3 slot. Mỗi slot lấy bounding box pixel khác nền, cỡ ô khay = 0.455 × cỡ ô bàn → số hàng/cột, rồi lấy mẫu tâm từng ô con → hình khối, khớp với bộ khối (khối lạ vẫn dùng được dạng custom).
+5. `Result.Calib()` dựng thông số kéo thả (vị trí lưới, tâm 3 slot) cho `control`.
+
+```bash
+go run ./block-blast/cmd/solve -img block-blast/vision/testdata/pink_61287.png
+```
+
+Test: `testdata/pink_61287.png` (theme hồng) đọc đúng bàn + 3 khối (S dọc, I5 dọc, I4 dọc), cả khi phóng to/thu nhỏ ảnh ~0.66x và ~2x.
+
+Chưa kiểm được, cần thêm ảnh:
+- Theme khác (nền xanh mặc định, theme tối): ngưỡng `BgDist` 20 và chroma có thể phải chỉnh.
+- Khay có slot trống (đã đặt 1-2 khối) và khối 3x3 / 1x5 ngang trong khay (kiểm tỉ lệ 0.455 và việc chia 3 slot).
+- Lúc đang có hiệu ứng combo/clear hoặc khối đang được kéo: nên chờ animation xong mới chụp.
+- Ảnh chụp thật từ WDA (độ phân giải gốc), vì ảnh này là bản đã thu nhỏ 588x1280.
+- Combo hiện tại không đọc từ ảnh: bot tự đếm khi chơi.
 
 ## Control
 

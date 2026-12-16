@@ -6,12 +6,12 @@ Các bot tự chơi game trên điện thoại, viết bằng Go. Mỗi game m�
 
 | Bot | Trạng thái |
 |---|---|
-| [block-blast](block-blast/README.md) | Solver + simulator + self-play xong (TB ~280k điểm/ván trong mô phỏng). Chưa có vision và vòng lặp trên máy thật. |
+| [block-blast](block-blast/README.md) | Solver + simulator + self-play (TB ~280k điểm/ván trong mô phỏng), đọc ảnh chụp (theme hồng). Chưa có vòng lặp chơi trên máy thật. |
 
 ## Cấu trúc
 
 ```
-block-blast/     bot Block Blast (engine, solver, sim, control, cmd/)
+block-blast/     bot Block Blast (engine, solver, sim, vision, control, cmd/)
 shared/wda/      client WebDriverAgent cho iPhone: chụp màn hình, kéo thả (W3C touch actions)
 tools/wdactl/    CLI kiểm tra kết nối WDA: ping, shot, drag
 docs/            hướng dẫn dựng WDA, chạy từ Linux bằng go-ios

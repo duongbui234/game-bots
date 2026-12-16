@@ -1,0 +1,101 @@
+# block-blast
+
+Bot tự chơi Block Blast (bàn 8x8, mỗi lượt 3 khối). Đã có: **simulator + solver + self-play** và phần hình học để kéo thả. Chưa có: vision (đọc bàn và 3 khối từ ảnh chụp), vòng lặp chơi trên máy thật.
+
+```
+engine/       board bitboard, bộ khối, luật tính điểm + combo
+solver/       search mọi thứ tự × mọi vị trí, heuristic, lookahead (expectimax rút gọn)
+sim/          harness self-play song song
+control/      hình học màn hình: bàn, ô, slot, drag offset
+cmd/selfplay  so sánh các preset heuristic
+cmd/solve     CLI: bàn + 3 khối + combo hiện tại -> thứ tự đặt (điểm nối với vision)
+```
+
+## Chạy
+
+```bash
+# chạy từ thư mục gốc repo
+go test ./block-blast/...
+go test ./block-blast/solver -run x -bench . -benchtime 3x
+go run ./block-blast/cmd/selfplay -games 40 -max 300                      # không lookahead
+go run ./block-blast/cmd/selfplay -games 40 -max 300 -presets safe -topk 6 -samples 8
+go run ./block-blast/cmd/solve -board board.txt -pieces O3,I5h,"###/#.." -combo 4 -msc 1
+```
+
+`board.txt`: 8 dòng, `#` = có khối, `.` = trống. Khối truyền bằng tên (xem `block-blast/engine/pieces.go`) hoặc vẽ tay `##/#.`.
+
+## Luật: đã xác nhận / đoán
+
+| Luật | Trạng thái |
+|---|---|
+| Bàn 8x8, 3 khối mỗi lượt, không xoay, đặt xong hết 3 mới ra bộ mới | Chắc chắn (mọi nguồn đều mô tả vậy) |
+| Hàng **hoặc** cột đầy thì xoá, hàng+cột cùng lúc đều xoá | Chắc chắn |
+| Game over khi còn khối mà không đặt được | Chắc chắn |
+| +1 điểm mỗi ô đặt | Nguồn bản web nói vậy; app chưa kiểm |
+| Điểm clear = `10 × [L × combo_trước + L(L+1)/2]` (1/2/3/4/5 line = 10/30/60/100/150 khi chưa có combo) | Từ blockblastonline.me (bản web, chính họ nói không chắc khớp app). **Cần đo trên app** |
+| Combo tăng theo số line clear | Nguồn trên; nguồn khác (playgama) nói +1 mỗi lần clear → `Rules.ComboByLines` |
+| Combo giữ được nếu clear lại trong **3 lần đặt** | Bản web ghi "3 placements to continue a combo"; nguồn khác nói vỡ ngay khi 1 lần không clear → `Rules.ComboWindow` |
+| Thưởng clear sạch bàn 300 | Đoán → `Rules.AllClearBonus` |
+| Bộ khối (36 hình: thanh 2-5, 2x2, 3x3, 2x3, L 3/4/5 ô, T, S/Z) | Tổng hợp, không có danh sách chính thức. 1x1 và khối chéo để ở `ExtraShapes` |
+| Cách random khối | App được cho là có thiên vị (không đều). Sim dùng random đều theo trọng số → khó hơn game thật |
+
+Mọi thứ "đoán" nằm trong `engine.Rules` và `DefaultShapes`, sửa một chỗ là solver dùng luôn. Khi có vision thì có thể đo công thức thật bằng cách so điểm trước/sau mỗi nước.
+
+Nguồn: blockblastonline.me/block-blast-scoring-system, blockblastplay.com/scoring-and-combos, playgama.com (how can you lose a combo), vineeth14.github.io/BlockBlastSolver, dev.to (from-greedy-to-smart, Block Blast solver).
+
+## Solver
+
+- **Bitboard** `uint64`, bit = `row*8+col`. Kiểm tra khối vừa ở đâu bằng bit trick: `FitMask = AND_{ô của khối} (^board >> offset)` → ra tập mọi origin hợp lệ chỉ với vài phép AND, không loop 64 ô.
+- **Search vét cạn**: DFS qua mọi thứ tự (bỏ trùng khi 2 khối giống nhau) × mọi vị trí, áp dụng clear/điểm/combo sau từng lần đặt (thứ tự quan trọng vì clear giữa chừng mở chỗ cho khối sau). Leaf eval cache theo `(board, combo, movesSinceClear)`.
+- **Giá trị** = điểm game trong lượt + eval bàn cuối:
+  - ô trống, ô trống bị cô lập (holes), số biên trống/đầy (transitions)
+  - `DeadRisk`: xác suất xấp xỉ lượt sau có khối không đặt được (tính trên toàn bộ bộ khối)
+  - `Mobility`: Σ p(khối)·log(1+số chỗ đặt), `BigFit`: còn chỗ cho 3x3 / 1x5 / 5x1
+  - **Combo**: `ComboKeep × mức combo` (giữ chuỗi có giá trị vì điểm clear nhân theo combo), `ComboUrgent` phạt khi combo sắp vỡ mà không có hàng/cột gần đầy, `NearLines` thưởng hàng/cột thiếu 1-2 ô
+  - game over: `DeathPenalty` rất âm (vẫn ưu tiên đặt được nhiều khối nhất)
+- **Lookahead** (`-topk K -samples S`): lấy K trạng thái cuối tốt nhất, mỗi cái bốc S bộ 3 khối ngẫu nhiên (cùng bộ mẫu cho mọi ứng viên), giải tiếp và lấy trung bình. Đây là expectimax 1 tầng rút gọn.
+
+Thời gian mỗi lượt (Xeon 2.3GHz, 1 core): bàn trống ~76ms, bàn giữa ván ~1.3ms; có lookahead 6×8 ~46ms ở bàn giữa ván, trung bình ~180ms/lượt trong self-play. Mac mini sẽ nhanh hơn, và đều nhỏ so với thời gian chụp màn hình + kéo thả.
+
+## Kết quả self-play
+
+40 ván mỗi preset, cùng seed (cùng chuỗi khối) cho mọi preset, dừng ở 300 lượt (điểm của ván chạm 300 lượt bị cắt nên mean là cận dưới).
+
+| preset | mean | median | lượt sống TB | game over trước 300 lượt | combo max TB | chuỗi clear dài nhất TB |
+|---|---|---|---|---|---|---|
+| greedy (chỉ ham điểm) | 3,011 | 2,120 | 18 | 100% | 20 | 18 |
+| nocombo (không tính combo) | 59,043 | 31,670 | 91 | 95% | 76 | 67 |
+| default | 53,972 | 37,742 | 89 | 98% | 77 | 69 |
+| combo (ưu tiên giữ chuỗi) | 66,088 | 43,944 | 112 | 92% | 80 | 71 |
+| safe (ưu tiên sống sót) | 76,016 | 32,348 | 96 | 98% | 92 | 81 |
+| **safe + lookahead 6×8** | **283,295** | **171,113** | 167 | 68% | 179 | 158 |
+| combo + lookahead 6×8 | 260,793 | 178,521 | 176 | 78% | 180 | 159 |
+
+Nhận xét: với công thức điểm này, gần như toàn bộ điểm đến từ việc giữ chuỗi combo dài, và chuỗi dài lại đến từ việc sống lâu với bàn thoáng. Lookahead tăng điểm trung bình khoảng 4 lần. Phương sai rất lớn vì random đều hay ra 3x3/1x5 liên tục.
+
+### Thử: giảm giá trị giữ chuỗi khi bàn nguy hiểm (`Weights.ComboDanger`)
+
+Ý tưởng: cố giữ chuỗi quá thì dễ game over. Thêm `danger` ∈ [0,1] = 0.4·độ đầy (24→48 ô) + 0.3·(số khối 3x3/1x5/5x1 không còn chỗ)/3 + DeadRisk, và nhân giá trị giữ chuỗi với `1 - ComboDanger·danger`. So theo cặp (cùng seed):
+
+| so sánh | số ván | mean | chênh TB theo cặp (± SE) | game over trước 300 lượt |
+|---|---|---|---|---|
+| safe vs safe-danger, lookahead 6×8 | 40 | 275,773 vs 277,413 | +1,640 ± 62,301 | 72% vs 72% |
+| combo vs combo-danger, không lookahead | 200 | 61,585 vs 63,737 | +2,152 ± 3,244 | 96% vs 94% |
+| safe vs safe-danger, không lookahead | 200 | 69,262 vs 68,048 | −1,214 ± 2,880 | 99% vs 98% |
+
+Kết luận: không có khác biệt đo được. Lý do: các trọng số sống sót (DeadRisk, holes, chỗ cho khối lớn, và với lookahead là phạt game over trong các bộ khối mẫu) đã lớn hơn nhiều so với thưởng giữ chuỗi, nên bot vốn đã tự bỏ chuỗi khi bàn chật (khoảng 1 lần vỡ chuỗi / 100 nước). Bản có danger bỏ chuỗi nhiều hơn một chút (0.40 vs 0.30 lần /100 nước với lookahead), sống thêm vài lượt nhưng điểm mỗi lượt thấp hơn, hoà nhau. Tham số để mặc định tắt (`ComboDanger = 0`), preset `safe-danger`, `combo-danger` trong `cmd/selfplay`. Đáng thử lại khi biết luật combo thật của app.
+
+## Kế hoạch vision (chưa làm)
+
+1. **Calibration một lần**: chụp màn hình lúc bàn trống, tìm khung bàn 8x8 (vùng vuông lớn, màu nền ô trống đồng nhất) → toạ độ góc + kích thước ô. Vùng 3 khối chờ là dải dưới bàn, chia 3 slot đều. Lưu vào `calib.json` theo độ phân giải máy.
+2. **Đọc bàn**: lấy mẫu màu ở tâm mỗi ô (vài pixel trung bình), so với màu ô trống (khoảng cách màu / độ sáng + saturation). Khối có màu sặc sỡ, ô trống xanh tối → ngưỡng đơn giản là đủ.
+3. **Đọc khối chờ**: khối chờ vẽ nhỏ hơn. Trong mỗi slot, tìm bounding box các pixel "có màu", ước lượng kích thước ô nhỏ (từ calibration), chia lưới → ra hình, khớp với `DefaultShapes` (hoặc truyền hình tự do vào solver).
+4. **Đọc combo**: OCR chữ "Combo N" thì khó hơn; thay vào đó bot **tự theo dõi** combo bằng `engine.Rules` (vì bot biết mỗi nước có clear hay không). Đọc điểm (OCR) chỉ để kiểm tra công thức điểm.
+5. Kiểm tra sau mỗi nước: bàn đọc được phải khớp bàn simulator dự đoán; lệch thì đọc lại.
+
+## Control
+
+- Phần nói chuyện với iPhone (chụp màn hình, kéo thả qua WebDriverAgent) nằm ở `shared/wda`, dùng chung cho mọi bot.
+- `block-blast/control`: hình học riêng của Block Blast. `Calib` lưu vị trí bàn, cỡ ô, tâm 3 slot và `DragOffset` (game vẽ khối đang kéo cao hơn ngón tay). `DropFinger` tính chỗ thả ngón tay, `OffsetFromObservation` đo `DragOffset` từ một lần kéo thử.
+- Cách dựng WebDriverAgent và chạy từ Linux: xem [docs/ios-setup.md](../docs/ios-setup.md).
+- Nếu không có Mac: iPhone không cho app khác điều khiển cảm ứng, chỉ làm được chế độ gợi ý (gửi ảnh, bot trả nước đi).

@@ -1,0 +1,12 @@
+# build
+/bin/
+*.exe
+*.test
+*.out
+# dữ liệu cục bộ của từng máy
+*.png
+!docs/**/*.png
+calib*.json
+.DS_Store
+.idea/
+.vscode/

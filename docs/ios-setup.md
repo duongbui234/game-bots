@@ -31,7 +31,38 @@ Cú pháp flag của `ios runwda` và `ios forward` theo ví dụ phổ biến c
 
 ## 2b. Chạy từ Mac
 
-Chạy WDA bằng Xcode (Product → Test, để mở), rồi `iproxy 8100 8100` (libimobiledevice) hoặc dùng go-ios như trên.
+Trên Mac không cần go-ios: Xcode vừa ký vừa chạy WDA, `iproxy` mở cổng 8100.
+
+1. Cài đồ:
+
+   ```bash
+   # Xcode cài từ App Store
+   brew install go libimobiledevice
+   git clone https://github.com/duongbui234/game-bots.git
+   ```
+
+2. Ký WDA như mục 1 (target `WebDriverAgentRunner`, team là Apple ID, đổi bundle id nếu trùng).
+3. iPhone: cắm cáp, bấm **Tin cậy**, bật Settings → Privacy & Security → **Developer Mode** (máy khởi động lại).
+4. Chạy WDA: trong Xcode chọn iPhone làm đích, **Product → Test**, để Xcode chạy suốt. Lần đầu iPhone chặn app runner: vào Settings → General → VPN & Device Management, tin cậy developer, rồi Test lại. Không muốn mở Xcode thì dùng lệnh:
+
+   ```bash
+   xcodebuild -project WebDriverAgent.xcodeproj -scheme WebDriverAgentRunner \
+     -destination "id=$(idevice_id -l | head -1)" test
+   ```
+
+5. Mở cổng ở terminal khác, để nguyên:
+
+   ```bash
+   iproxy 8100 8100
+   ```
+
+6. Mở Block Blast trên iPhone rồi chạy mục 3. Thêm bước đọc màn hình và in nước đi:
+
+   ```bash
+   go run ./block-blast/cmd/solve -img screen.png
+   ```
+
+Apple ID miễn phí: 7 ngày phải Test lại bước 4 một lần.
 
 ## 3. Kiểm tra
 

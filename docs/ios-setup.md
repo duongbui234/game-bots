@@ -1,30 +1,92 @@
-# Dựng WebDriverAgent cho iPhone (Linux hoặc Mac)
+# Cài và sử dụng bot Block Blast trên Mac
 
-Mọi bot iOS trong repo nói chuyện với điện thoại qua **WebDriverAgent (WDA)**: một app test chạy trên iPhone, mở HTTP API để chụp màn hình và giả lập chạm/kéo. Code dùng chung ở `shared/wda`, chỉ cần một URL (mặc định `http://localhost:8100`), nên chạy từ Linux hay Mac như nhau.
+Bot hiện chạy được mô phỏng và gợi ý cách đặt khối từ ảnh PNG. Khi kết nối iPhone qua USB, WebDriverAgent (WDA) cho phép Mac chụp màn hình và thử thao tác kéo. Repo chưa có vòng lặp tự chơi trên iPhone, nên bạn tự đặt khối theo gợi ý.
 
-## 1. Build và ký WDA (cần Mac, một lần)
+**Tình trạng máy này**
 
-Cách chính thống để ký app lên iPhone là Xcode, nên bước này cần Mac.
+- **Cần cài Xcode.** Máy hiện chỉ có Xcode Command Line Tools. Nếu bạn muốn bot chụp ảnh trực tiếp từ iPhone qua USB, bắt đầu ở [mục 2](#2-cài-xcode-và-chạy-webdriveragent-trên-iphone).
+- **Đã có Go và công cụ USB.** Repo nằm tại `/Users/ddevtk/code/game-bots`. Bạn có thể chạy mô phỏng hoặc giải ảnh PNG ngay ở mục 1.
 
-1. Clone `appium/WebDriverAgent`, mở `WebDriverAgent.xcodeproj` bằng Xcode.
-2. Target `WebDriverAgentRunner` → Signing & Capabilities: chọn team là Apple ID của bạn. Nếu báo trùng bundle id thì đổi thành tên riêng, ví dụ `com.<tên>.WebDriverAgentRunner`.
-3. Cắm iPhone, chọn iPhone làm đích, chạy Product → Test (hoặc `xcodebuild build-for-testing`). App runner được cài lên máy.
-4. Trên iPhone: Settings → General → VPN & Device Management → tin cậy developer. Bật Settings → Privacy & Security → Developer Mode.
+## 1. Chạy thử ngay trên Mac này
 
-Apple ID miễn phí: chứng chỉ hết hạn sau **7 ngày**, khi đó build lại bước 3.
-
-## 2a. Chạy từ Linux bằng go-ios
+Chạy các lệnh sau trong Terminal. Lệnh `solve` dùng ảnh mẫu có sẵn trong repo. Lệnh `selfplay` chạy ba ván mô phỏng, tối đa 20 lượt mỗi ván.
 
 ```bash
-sudo apt install usbmuxd     # daemon USB cho iOS
-npm install -g go-ios        # hoặc build go-ios từ source (github.com/danielpaulus/go-ios)
-ios list                     # thấy iPhone là ok (bấm "Tin cậy" trên máy lần đầu)
-sudo ios tunnel start        # iOS 17+ bắt buộc; để chạy nền
-ios image auto               # mount developer image
-ios runwda --bundleid=<bundle id runner>.xctrunner \
-           --testrunnerbundleid=<bundle id runner>.xctrunner \
+cd /Users/ddevtk/code/game-bots
+go test ./...
+go run ./block-blast/cmd/solve -img block-blast/vision/testdata/pink_61287.png
+go run ./block-blast/cmd/selfplay -games 3 -max 20 -presets safe
+```
+
+Nếu chỉ muốn gợi ý cho ván đang chơi, đưa ảnh chụp màn hình iPhone dạng PNG vào thư mục repo với tên `screen.png`, rồi dùng lệnh `solve` ở mục 4. Bạn có thể bỏ qua mục 2 và 3.
+
+## 2. Cài Xcode và chạy WebDriverAgent trên iPhone
+
+1. Trên Mac, mở **App Store**, tìm **Xcode** của Apple rồi bấm **Get → Install**. Khi tải xong, mở Xcode từ **Applications**, chấp nhận điều khoản và tải thành phần iOS nếu được hỏi. Vào **Xcode → Settings → Locations**, chọn bản Xcode vừa cài trong **Command Line Tools**. Mở Terminal và chạy `xcodebuild -version`. Khi lệnh in ra phiên bản Xcode, tiếp tục bước 2. [Hướng dẫn của Apple](https://developer.apple.com/documentation/xcode/configuring-command-line-tools-settings)
+2. Đăng nhập Apple Account trong **Xcode → Settings → Accounts**. Tài khoản miễn phí dùng được với **Personal Team**. Hồ sơ cấp phép của Personal Team hết hạn sau 7 ngày. Khi hết hạn, chạy **Product → Test** để ký và cài lại WDA. [Thông tin về Personal Team](https://developer.apple.com/help/account/basics/about-your-developer-account/)
+3. Mở khóa iPhone, cắm cáp USB và chọn **Tin cậy** nếu được hỏi. Sau khi Xcode bắt đầu ghép nối, trên iPhone vào **Settings → Privacy & Security → Developer Mode**. Bật chế độ này, khởi động lại và xác nhận trên iPhone. [Hướng dẫn bật Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device/)
+4. Tải WDA vào thư mục cạnh repo và mở project bằng Xcode.
+
+   ```bash
+   cd /Users/ddevtk/code
+   git clone https://github.com/appium/WebDriverAgent.git
+   open WebDriverAgent/WebDriverAgent.xcodeproj
+   ```
+5. Trong project WDA, chọn target **WebDriverAgentRunner → Signing & Capabilities**. Bật **Automatically manage signing** và chọn team của bạn. Nếu Xcode báo trùng bundle identifier, đổi sang một mã riêng, ví dụ `com.tenban.WebDriverAgentRunner`. [Hướng dẫn ký WDA của Appium](https://appium.github.io/appium-xcuitest-driver/12.17/getting-started/provisioning-profile/full-manual-config/)
+6. Chọn scheme **WebDriverAgentRunner**, chọn iPhone đã cắm làm đích rồi chạy **Product → Test** (`⌘U`). Nếu iPhone báo chưa tin cậy nhà phát triển, vào **Settings → General → VPN & Device Management**, tin cậy tài khoản dùng để ký rồi chạy **Test** lại. Giữ phiên test chạy trong lúc sử dụng bot. [Hướng dẫn chạy WDA của Appium](https://appium.github.io/appium-xcuitest-driver/v11/guides/run-preinstalled-wda/)
+
+## 3. Kết nối bot với iPhone qua USB
+
+Mở một cửa sổ Terminal riêng và chạy `idevice_id -l` để kiểm tra iPhone có xuất hiện. Sau đó chuyển tiếp cổng WDA và giữ cửa sổ này chạy.
+
+```bash
+iproxy 8100:8100
+```
+
+Nếu đang cắm nhiều thiết bị, chọn đúng iPhone bằng `iproxy -u UDID 8100:8100`, thay `UDID` bằng mã thiết bị từ `idevice_id -l`. Nếu thiếu công cụ trên một máy Mac khác đã có Homebrew, cài bằng `brew install go libimobiledevice libusbmuxd`. [Gói `libusbmuxd` của Homebrew](https://formulae.brew.sh/formula/libusbmuxd)
+
+Trong cửa sổ Terminal dùng cho repo, kiểm tra xem bot có chụp được ảnh qua WDA không. Kết quả `ok: ảnh ...` cho biết kết nối hoạt động.
+
+```bash
+cd /Users/ddevtk/code/game-bots
+go run ./tools/wdactl ping
+```
+
+Nếu `ping` báo `connection refused`, kiểm tra Xcode còn chạy test và Terminal còn chạy `iproxy`. Nếu cổng 8100 trên Mac đang được dùng, chạy `iproxy 8101:8100` và thêm `-wda http://localhost:8101` trước `ping` hoặc `shot`. Nếu `idevice_id -l` không hiện thiết bị, mở khóa iPhone, kiểm tra lại cáp và xác nhận **Tin cậy**.
+
+## 4. Chụp ảnh và đặt khối theo gợi ý
+
+Mở Block Blast trên iPhone. Chờ hiệu ứng kết thúc và chụp lúc khay có đủ ba khối. Phần đọc ảnh đã được kiểm tra với ảnh mẫu giao diện hồng. Hãy đối chiếu bàn và các khối bot in ra với màn hình trước khi đặt.
+
+```bash
+go run ./tools/wdactl shot screen.png
+go run ./block-blast/cmd/solve -img screen.png
+```
+
+Đặt các khối theo thứ tự bot in ra. `khối #1`, `#2`, `#3` là ba vị trí ở khay từ trái sang phải. `hàng` và `cột` đếm từ 0, với `(0, 0)` ở góc trên trái bàn. Tọa độ chỉ góc trên trái của hình chữ nhật bao quanh khối, kể cả khi chính ô góc của khối bị khuyết. Ví dụ `khối #1 → hàng 2, cột 0` là đặt khối bên trái với mép trên ở hàng thứ ba và mép trái ở cột đầu tiên. Sau khi khay ra bộ mới, chụp lại và chạy `solve` tiếp.
+
+Nếu ảnh đọc sai, thử chụp lại khi bàn đứng yên và khay hiện đủ. Bạn cũng có thể nhập bàn bằng `-board board.txt` và ba khối bằng `-pieces`. Xem định dạng trong [README của bot](../block-blast/README.md#chạy).
+
+Để thử riêng thao tác kéo qua WDA, dùng `go run ./tools/wdactl drag X1 Y1 X2 Y2`, thay các giá trị bằng tọa độ pixel trên ảnh chụp hiện tại. Hàng và cột solver in ra là chỉ số ô trên bàn. Khi hoàn tất, nhấn `Ctrl+C` ở Terminal chạy `iproxy` và dừng phiên test trong Xcode.
+
+## Chạy từ Linux bằng go-ios
+
+Bạn vẫn cần dùng Xcode trên Mac để ký và cài WDA lên iPhone trước. Sau đó, trên Linux có thể dùng go-ios để chạy runner và chuyển tiếp cổng.
+
+```bash
+sudo apt install usbmuxd
+npm install -g go-ios
+ios list
+sudo ios tunnel start
+```
+
+Với iOS 17 trở lên, giữ lệnh tunnel chạy ở một Terminal riêng. Trong Terminal khác, chuẩn bị developer image và chạy WDA. Đặt `WDA_RUNNER_ID` thành bundle ID thực tế của runner đã cài, thường có hậu tố `.xctrunner`.
+
+```bash
+ios image auto
+ios runwda --bundleid="$WDA_RUNNER_ID" \
+           --testrunnerbundleid="$WDA_RUNNER_ID" \
            --xctestconfig=WebDriverAgentRunner.xctest
-ios forward 8100 8100        # WDA -> localhost:8100
 ```
 
 Cú pháp flag của `ios runwda` và `ios forward` theo ví dụ phổ biến của go-ios, chưa kiểm trên máy thật: chạy `ios runwda --help` để chắc.
@@ -89,3 +151,4 @@ Lần đầu chạy thật có thể phải chỉnh:
 - **Kéo không ăn** (khối không nhấc lên): tăng `-hold 200` hoặc `-step 30`.
 - **Đọc ảnh khi hiệu ứng chưa xong**: tăng `-wait 800ms`; nếu nền có chuyển động làm bot chờ mãi, tăng `-stable-diff`.
 - Ảnh lúc dừng bất thường và lúc khối rơi sai được lưu trong `debug/`.
+Chạy `ios forward 8100 8100` trong Terminal khác rồi kiểm tra bằng `go run ./tools/wdactl ping` từ repo. Cú pháp go-ios có thể thay đổi theo phiên bản. Kiểm tra `ios runwda --help` và `ios forward --help` nếu lệnh báo lỗi.

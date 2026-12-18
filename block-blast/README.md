@@ -1,6 +1,6 @@
 # block-blast
 
-Bot tự chơi Block Blast (bàn 8x8, mỗi lượt 3 khối). Đã có: **simulator + solver + self-play**, **vision** (đọc bàn và 3 khối từ ảnh chụp) và phần hình học để kéo thả. Chưa có: vòng lặp chơi trên máy thật.
+Bot tự chơi Block Blast (bàn 8x8, mỗi lượt 3 khối). Đã có: **simulator + solver + self-play**, **vision** (đọc bàn và 3 khối từ ảnh chụp), phần hình học kéo thả và **vòng tự chơi** (`cmd/play`). Vòng tự chơi mới chạy với điện thoại giả trong test, chưa chạy trên iPhone thật.
 
 ```
 engine/       board bitboard, bộ khối, luật tính điểm + combo
@@ -8,6 +8,8 @@ solver/       search mọi thứ tự × mọi vị trí, heuristic, lookahead (
 sim/          harness self-play song song
 vision/       đọc bàn + khay từ ảnh chụp
 control/      hình học màn hình: bàn, ô, slot, drag offset
+play/         vòng tự chơi: chụp -> đọc -> giải -> kéo 1 khối -> chờ hiệu ứng -> kiểm tra -> lặp
+cmd/play      CLI tự chơi trên iPhone qua WebDriverAgent
 cmd/selfplay  so sánh các preset heuristic
 cmd/solve     CLI: bàn + 3 khối + combo hiện tại -> thứ tự đặt (điểm nối với vision)
 ```
@@ -109,9 +111,29 @@ Chưa kiểm được, cần thêm ảnh:
 - Ảnh chụp thật từ WDA (độ phân giải gốc), vì ảnh này là bản đã thu nhỏ 588x1280.
 - Combo hiện tại không đọc từ ảnh: bot tự đếm khi chơi.
 
+## Tự chơi (`play/`, `cmd/play`)
+
+Mỗi vòng:
+
+1. Chụp màn hình liên tục tới khi vùng bàn + khay đứng yên (hết hiệu ứng xoá line/combo), tối đa `-settle-timeout`.
+2. Đọc bàn + khối còn trong khay, so với lần trước để biết khối vừa đặt có rơi đúng ô dự tính không.
+3. Giải với các khối còn lại, kéo **một** khối, chờ `-wait`, quay lại bước 1. Kéo từng khối một rồi đọc lại nên nếu khối rơi lệch, bot đi tiếp từ bàn thật.
+
+Khối rơi lệch thì bot thấy nó lệch mấy hàng/cột và tự sửa độ lệch kéo (`-auto-offset`, bật sẵn). Khối không rơi (thả ra ngoài, kéo không ăn) thì đếm lỗi; `-max-mismatch` lần liên tiếp thì dừng. Dừng khi: không còn khối nào đặt được, màn hình không đọc được (hộp thoại game over, quảng cáo), khay trống quá lâu, đủ `-max-moves`, lỗi WDA, hoặc Ctrl+C. Mỗi lần dừng bất thường hay khối rơi sai, ảnh màn hình được lưu vào `debug/`.
+
+```bash
+go run ./block-blast/cmd/play -dry-run        # chỉ gợi ý: bạn tự kéo, bot đọc lại và gợi ý tiếp
+go run ./block-blast/cmd/play -max-moves 3    # kéo thật 3 khối để xem có trúng không
+go run ./block-blast/cmd/play                 # chơi tới khi thua
+```
+
+Độ lệch kéo (`-offset-x`, `-offset-y`) tính bằng số ô bàn: tâm khối = ngón tay + độ lệch, Y âm là khối nằm phía trên ngón tay. Chưa đo trên máy thật nên mặc định 0. Độ lệch và thời gian kéo cuối cùng được ghi vào `calib.json` (không commit), lần sau tự đọc lại; cờ truyền trên dòng lệnh thắng file.
+
+Test (`play/play_test.go`) dùng điện thoại giả vẽ ảnh giống bố cục game và xử lý kéo thả như game: chơi đúng, tự sửa độ lệch sai 1 ô, kéo không ăn, game over, màn hình lạ, dry-run, Ctrl+C, lỗi WDA.
+
 ## Control
 
 - Phần nói chuyện với iPhone (chụp màn hình, kéo thả qua WebDriverAgent) nằm ở `shared/wda`, dùng chung cho mọi bot.
 - `block-blast/control`: hình học riêng của Block Blast. `Calib` lưu vị trí bàn, cỡ ô, tâm 3 slot và `DragOffset` (game vẽ khối đang kéo cao hơn ngón tay). `DropFinger` tính chỗ thả ngón tay, `OffsetFromObservation` đo `DragOffset` từ một lần kéo thử.
-- Cách dựng WebDriverAgent và chạy từ Linux: xem [docs/ios-setup.md](../docs/ios-setup.md).
+- Cách dựng WebDriverAgent và chạy trên Mac/Linux: xem [docs/ios-setup.md](../docs/ios-setup.md).
 - Nếu không có Mac: iPhone không cho app khác điều khiển cảm ứng, chỉ làm được chế độ gợi ý (gửi ảnh, bot trả nước đi).

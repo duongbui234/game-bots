@@ -11,3 +11,4 @@ calib*.json
 .idea/
 .vscode/
 !**/testdata/*.png
+debug/

@@ -56,11 +56,7 @@ Trên Mac không cần go-ios: Xcode vừa ký vừa chạy WDA, `iproxy` mở c
    iproxy 8100 8100
    ```
 
-6. Mở Block Blast trên iPhone rồi chạy mục 3. Thêm bước đọc màn hình và in nước đi:
-
-   ```bash
-   go run ./block-blast/cmd/solve -img screen.png
-   ```
+6. Mở Block Blast trên iPhone rồi chạy mục 3 (kiểm tra kết nối) và mục 4 (tự chơi).
 
 Apple ID miễn phí: 7 ngày phải Test lại bước 4 một lần.
 
@@ -71,3 +67,25 @@ go run ./tools/wdactl ping             # kết nối, kích thước ảnh, th�
 go run ./tools/wdactl shot screen.png  # lưu ảnh chụp
 go run ./tools/wdactl drag 300 2100 600 900   # kéo thử (pixel ảnh chụp)
 ```
+
+## 4. Tự chơi Block Blast
+
+Chạy từ thư mục repo, khi WDA đang chạy và `iproxy 8100 8100` đang mở, Block Blast đang ở màn chơi (bàn + 3 khối, không có hộp thoại):
+
+```bash
+go run ./tools/wdactl shot screen.png
+go run ./block-blast/cmd/solve -img screen.png   # đọc đúng bàn + 3 khối chưa?
+
+go run ./block-blast/cmd/play -dry-run           # 1. chỉ gợi ý, không kéo: bạn tự đặt theo gợi ý
+go run ./block-blast/cmd/play -max-moves 3       # 2. kéo thật 3 khối, xem khối rơi đúng ô không
+go run ./block-blast/cmd/play                    # 3. chơi tới khi thua; Ctrl+C để dừng
+```
+
+Nên chạy dry-run trước: nếu gợi ý sai bàn/khối thì phần đọc ảnh chưa hợp theme hoặc độ phân giải của máy, gửi ảnh trong `debug/` hoặc `screen.png` để chỉnh.
+
+Lần đầu chạy thật có thể phải chỉnh:
+
+- **Độ lệch kéo**: game vẽ khối đang kéo cao hơn ngón tay. Bot tự sửa khi thấy khối rơi lệch, nhưng nếu khối toàn rơi ra ngoài bàn thì bot không biết lệch bao nhiêu. Khi đó đoán tay, ví dụ `-offset-y -2` (khối nằm trên ngón tay 2 ô). Giá trị chỉnh xong được lưu vào `calib.json`.
+- **Kéo không ăn** (khối không nhấc lên): tăng `-hold 200` hoặc `-step 30`.
+- **Đọc ảnh khi hiệu ứng chưa xong**: tăng `-wait 800ms`; nếu nền có chuyển động làm bot chờ mãi, tăng `-stable-diff`.
+- Ảnh lúc dừng bất thường và lúc khối rơi sai được lưu trong `debug/`.

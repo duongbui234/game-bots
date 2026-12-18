@@ -35,6 +35,11 @@ type Config struct {
 	// tâm khối = ngón tay + DragOffset × cỡ ô. Y âm = khối nằm phía trên ngón tay.
 	DragOffset wda.Point
 	AutoOffset bool // khối rơi lệch thì tự sửa DragOffset theo độ lệch thấy được
+	// ProbeOffsets: khi khối không rơi xuống bàn (không biết lệch bao nhiêu), bot
+	// chuyển sang dò: đặt khối vào giữa bàn, lần lượt thử độ lệch dọc = độ lệch
+	// hiện tại + từng giá trị ở đây (số ô). Khối rơi được là biết độ lệch đúng.
+	// Thử hết mà vẫn không rơi thì dừng (nhiều khả năng kéo không nhấc được khối).
+	ProbeOffsets []float64
 
 	Steps  int // số bước di chuyển ngón tay
 	HoldMs int // giữ ngón tay ở điểm đầu/cuối
@@ -55,8 +60,9 @@ type Config struct {
 
 func DefaultConfig() Config {
 	return Config{
-		AutoOffset: true,
-		Steps:      12, HoldMs: 80, StepMs: 15,
+		AutoOffset:   true,
+		ProbeOffsets: []float64{0, -2, -4, 2},
+		Steps:        12, HoldMs: 80, StepMs: 15,
 		Wait: 400 * time.Millisecond, Poll: 250 * time.Millisecond,
 		StableFrames: 1, StableDiff: 2, SettleTimeout: 4 * time.Second,
 		MaxMismatch: 3, ReadRetries: 4,
@@ -165,6 +171,10 @@ func (l *Loop) Run(ctx context.Context) Stats {
 		pend       *pending
 		mismatchRn int
 		haveState  bool
+		prevImg    image.Image // ảnh ngay trước lần kéo gần nhất
+		probing    bool        // đang dò độ lệch
+		probeTry   int
+		probeBase  wda.Point
 	)
 	stop := func(r Reason, img image.Image, err error) Stats {
 		st.Reason, st.Err = r, err
@@ -204,6 +214,10 @@ func (l *Loop) Run(ctx context.Context) Stats {
 			switch {
 			case pend != nil && ok && mv.Slot == pend.move.Slot && mv.Row == pend.move.Row && mv.Col == pend.move.Col:
 				mismatchRn = 0
+				if probing {
+					probing = false
+					l.logf("  dò xong: độ lệch kéo (%.2f, %.2f) ô", st.Offset.X, st.Offset.Y)
+				}
 			case pend != nil:
 				st.Mismatches++
 				mismatchRn++
@@ -215,11 +229,28 @@ func (l *Loop) Run(ctx context.Context) Stats {
 						st.Offset.X += float64(dc)
 						st.Offset.Y += float64(dr)
 						what += fmt.Sprintf("; sửa độ lệch kéo thành (%.2f, %.2f) ô", st.Offset.X, st.Offset.Y)
+						if probing {
+							// dò xong: các lần hỏng trước đó là do chưa biết độ lệch
+							probing, mismatchRn = false, 0
+						}
 					}
 				}
 				l.logf("  ! lượt %d: %s", st.Moves, what)
-				l.save(obs.img, Reason(fmt.Sprintf("mismatch-%d", st.Mismatches)))
-				if mismatchRn >= cfg.MaxMismatch && cfg.MaxMismatch > 0 {
+				tag := fmt.Sprintf("mismatch-%d", st.Mismatches)
+				l.save(prevImg, Reason(tag+"-before"))
+				l.save(obs.img, Reason(tag+"-after"))
+				if !ok && cfg.AutoOffset && len(cfg.ProbeOffsets) > 0 {
+					// không biết lệch bao nhiêu: dò bằng cách đặt vào giữa bàn
+					if !probing {
+						probing, probeTry, probeBase = true, 0, st.Offset
+					}
+					if probeTry >= len(cfg.ProbeOffsets) {
+						return stop(ReasonMismatch, obs.img, nil)
+					}
+					st.Offset = wda.Point{X: probeBase.X, Y: probeBase.Y + cfg.ProbeOffsets[probeTry]}
+					probeTry++
+					l.logf("  dò độ lệch: thử (%.2f, %.2f) ô, đặt khối vào giữa bàn", st.Offset.X, st.Offset.Y)
+				} else if mismatchRn >= cfg.MaxMismatch && cfg.MaxMismatch > 0 {
 					return stop(ReasonMismatch, obs.img, nil)
 				}
 			case !ok && res.Board != state.Board:
@@ -277,11 +308,19 @@ func (l *Loop) Run(ctx context.Context) Stats {
 		}
 
 		m := plan.Moves[0]
+		note := ""
+		if probing {
+			if pm, ok := probeMove(state.Board, hand); ok {
+				m, note = pm, " (nước dò độ lệch)"
+			}
+		}
 		p := hand[m.Slot]
 		path := calib.DragPath(m.Slot, m.Row, m.Col, p.H, p.W)
 		after, r := l.Solver.Rules.Apply(state, m.Mask)
-		l.logf("lượt %d: khối #%d (%s) -> hàng %d, cột %d  +%d điểm, xoá %d line, combo %d",
-			st.Moves+1, m.Slot+1, p.Name, m.Row, m.Col, r.Gain, r.Lines, after.Combo)
+		a, b := path[0], path[len(path)-1]
+		l.logf("lượt %d: khối #%d (%s) -> hàng %d, cột %d  +%d điểm, xoá %d line, combo %d%s | kéo (%.0f,%.0f) -> (%.0f,%.0f) px",
+			st.Moves+1, m.Slot+1, p.Name, m.Row, m.Col, r.Gain, r.Lines, after.Combo, note, a.X, a.Y, b.X, b.Y)
+		prevImg = obs.img
 		if ctx.Err() != nil {
 			return stop(ReasonCanceled, nil, nil)
 		}
@@ -415,6 +454,30 @@ func frameDiff(a, b image.Image, r image.Rectangle) float64 {
 func lum(img image.Image, x, y int) float64 {
 	r, g, b, _ := img.At(x, y).RGBA()
 	return (0.299*float64(r) + 0.587*float64(g) + 0.114*float64(b)) / 257
+}
+
+// probeMove chọn nước đặt khối gần giữa bàn nhất, ưu tiên khối nhỏ, để khi độ
+// lệch kéo sai vài ô thì khối vẫn rơi xuống bàn và bot đo được độ lệch.
+func probeMove(board uint64, h engine.Hand) (engine.Move, bool) {
+	best, bestScore, found := engine.Move{}, math.Inf(1), false
+	for slot, p := range h {
+		if p == nil {
+			continue
+		}
+		fit := p.FitMask(board)
+		for i, o := range p.Origins {
+			if fit&(1<<uint(o)) == 0 {
+				continue
+			}
+			r, c := o/8, o%8
+			cr, cc := float64(r)+float64(p.H)/2, float64(c)+float64(p.W)/2
+			score := math.Abs(cr-4) + math.Abs(cc-4) + 0.5*float64(p.H+p.W)
+			if score < bestScore {
+				best, bestScore, found = engine.Move{Slot: slot, Row: r, Col: c, Mask: p.Placements[i]}, score, true
+			}
+		}
+	}
+	return best, found
 }
 
 // reconcile tìm nước (khối trong hand, vị trí) biến state thành bàn newBoard.

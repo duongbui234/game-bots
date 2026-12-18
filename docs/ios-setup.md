@@ -147,8 +147,8 @@ Nên chạy dry-run trước: nếu gợi ý sai bàn/khối thì phần đọc 
 
 Lần đầu chạy thật có thể phải chỉnh:
 
-- **Độ lệch kéo**: game vẽ khối đang kéo cao hơn ngón tay. Bot tự sửa khi thấy khối rơi lệch, nhưng nếu khối toàn rơi ra ngoài bàn thì bot không biết lệch bao nhiêu. Khi đó đoán tay, ví dụ `-offset-y -2` (khối nằm trên ngón tay 2 ô). Giá trị chỉnh xong được lưu vào `calib.json`.
-- **Kéo không ăn** (khối không nhấc lên): tăng `-hold 200` hoặc `-step 30`.
+- **Độ lệch kéo**: game vẽ khối đang kéo cao hơn ngón tay. Khối rơi lệch thì bot tự sửa. Khối không rơi xuống bàn thì bot chuyển sang dò: đặt khối vào giữa bàn và thử lần lượt độ lệch 0, -2, -4, +2 ô cho tới khi khối rơi được. Biết trước thì truyền luôn, ví dụ `-offset-y -2` (khối nằm trên ngón tay 2 ô). Giá trị chỉnh xong được lưu vào `calib.json`.
+- **Kéo không ăn** (khối không nhấc lên, dò hết vẫn không được): thử kiểu kéo của XCTest `-drag-mode xctest`, hoặc giữ lâu hơn `-hold 300 -step 30`. Thử riêng một lần kéo: `go run ./tools/wdactl -mode xctest -hold 300 -after after.png drag X1 Y1 X2 Y2` với toạ độ lấy từ dòng `kéo (x,y) -> (x,y) px` trong log của `play`.
 - **Đọc ảnh khi hiệu ứng chưa xong**: tăng `-wait 800ms`; nếu nền có chuyển động làm bot chờ mãi, tăng `-stable-diff`.
-- Ảnh lúc dừng bất thường và lúc khối rơi sai được lưu trong `debug/`.
+- Ảnh lúc dừng bất thường, và ảnh trước/sau mỗi lần khối rơi sai (`*-before.png`, `*-after.png`), được lưu trong `debug/`.
 Chạy `ios forward 8100 8100` trong Terminal khác rồi kiểm tra bằng `go run ./tools/wdactl ping` từ repo. Cú pháp go-ios có thể thay đổi theo phiên bản. Kiểm tra `ios runwda --help` và `ios forward --help` nếu lệnh báo lỗi.

@@ -29,6 +29,7 @@ import (
 // saved là phần thông số kéo thả lưu lại giữa các lần chạy.
 type saved struct {
 	OffsetX, OffsetY float64 // số ô
+	DragMode         string
 	Steps            int
 	HoldMs, StepMs   int
 }
@@ -40,6 +41,7 @@ func main() {
 	ox := flag.Float64("offset-x", 0, "độ lệch kéo theo chiều ngang, tính bằng số ô bàn (tâm khối = ngón tay + độ lệch)")
 	oy := flag.Float64("offset-y", 0, "độ lệch kéo theo chiều dọc, số ô bàn; âm = khối nằm phía trên ngón tay")
 	auto := flag.Bool("auto-offset", def.AutoOffset, "khối rơi lệch thì tự sửa độ lệch")
+	mode := flag.String("drag-mode", wda.DragW3C, "kiểu kéo: w3c (chuỗi chạm từng bước) hoặc xctest (lệnh kéo sẵn của XCTest); thử xctest nếu khối không nhấc lên")
 	steps := flag.Int("steps", def.Steps, "số bước di chuyển ngón tay khi kéo")
 	hold := flag.Int("hold", def.HoldMs, "giữ ngón tay ở đầu và cuối đường kéo (ms)")
 	step := flag.Int("step", def.StepMs, "thời gian mỗi bước kéo (ms)")
@@ -78,6 +80,9 @@ func main() {
 			if !set["offset-y"] {
 				cfg.DragOffset.Y = s.OffsetY
 			}
+			if !set["drag-mode"] && s.DragMode != "" {
+				*mode = s.DragMode
+			}
 			if !set["steps"] && s.Steps > 0 {
 				cfg.Steps = s.Steps
 			}
@@ -87,13 +92,17 @@ func main() {
 			if !set["step"] && s.StepMs > 0 {
 				cfg.StepMs = s.StepMs
 			}
-			fmt.Printf("Dùng thông số trong %s: độ lệch (%.2f, %.2f) ô\n", *calibPath, cfg.DragOffset.X, cfg.DragOffset.Y)
+			fmt.Printf("Dùng thông số trong %s: độ lệch (%.2f, %.2f) ô, kéo kiểu %s\n", *calibPath, cfg.DragOffset.X, cfg.DragOffset.Y, *mode)
 		} else if !errors.Is(err, os.ErrNotExist) {
 			fail(err)
 		}
 	}
 
+	if *mode != wda.DragW3C && *mode != wda.DragXCTest {
+		fail(fmt.Errorf("-drag-mode phải là %s hoặc %s", wda.DragW3C, wda.DragXCTest))
+	}
 	dev := wda.NewWDA(*url)
+	dev.DragMode = *mode
 	t0 := time.Now()
 	if err := dev.Connect(); err != nil {
 		fail(fmt.Errorf("không kết nối được WDA ở %s (WDA đã chạy và iproxy 8100 8100 chưa?): %w", *url, err))
@@ -130,11 +139,18 @@ func main() {
 		fmt.Printf("Độ lệch kéo đã tự sửa thành (%.2f, %.2f) ô.\n", st.Offset.X, st.Offset.Y)
 	}
 	if *calibPath != "" && !cfg.DryRun && st.Moves > 0 {
-		s := saved{OffsetX: st.Offset.X, OffsetY: st.Offset.Y, Steps: cfg.Steps, HoldMs: cfg.HoldMs, StepMs: cfg.StepMs}
+		s := saved{OffsetX: st.Offset.X, OffsetY: st.Offset.Y, DragMode: *mode, Steps: cfg.Steps, HoldMs: cfg.HoldMs, StepMs: cfg.StepMs}
 		b, _ := json.MarshalIndent(s, "", "  ")
 		if err := os.WriteFile(*calibPath, b, 0o644); err != nil {
 			fmt.Fprintln(os.Stderr, "không ghi được", *calibPath, err)
 		}
+	}
+	if st.Reason == play.ReasonMismatch && st.Mismatches == st.Moves {
+		fmt.Println("\nChưa lần kéo nào đặt được khối, kể cả khi dò độ lệch: nhiều khả năng game không nhận kiểu kéo này.")
+		fmt.Println("Xem ảnh *-before.png / *-after.png trong", cfg.DebugDir, "rồi thử lần lượt:")
+		fmt.Println("  go run ./block-blast/cmd/play -max-moves 3 -drag-mode xctest")
+		fmt.Println("  go run ./block-blast/cmd/play -max-moves 3 -hold 300 -step 30")
+		fmt.Println("  go run ./block-blast/cmd/play -max-moves 3 -drag-mode xctest -hold 500")
 	}
 	if st.Reason == play.ReasonDeviceError || st.Reason == play.ReasonMismatch {
 		os.Exit(1)

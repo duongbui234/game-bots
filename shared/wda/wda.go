@@ -13,6 +13,7 @@ import (
 	"image"
 	_ "image/png"
 	"io"
+	"math"
 	"net/http"
 	"time"
 )
@@ -27,11 +28,21 @@ type Device interface {
 	Drag(path []Point, holdMs, stepMs int) error
 }
 
+// Kiểu kéo.
+const (
+	// DragW3C: chuỗi W3C pointer actions (chạm, giữ, đi từng bước, thả).
+	DragW3C = "w3c"
+	// DragXCTest: lệnh kéo sẵn của XCTest qua /wda/pressAndDragWithVelocity
+	// (nhấn giữ, kéo thẳng với vận tốc cố định, giữ, thả). Một số game chỉ nhận kiểu này.
+	DragXCTest = "xctest"
+)
+
 type WDA struct {
-	BaseURL string
-	HTTP    *http.Client
-	session string
-	scale   float64 // pixel ảnh chụp / point của WDA (vd 3 trên iPhone Pro)
+	BaseURL  string
+	HTTP     *http.Client
+	DragMode string // DragW3C (mặc định) hoặc DragXCTest
+	session  string
+	scale    float64 // pixel ảnh chụp / point của WDA (vd 3 trên iPhone Pro)
 }
 
 func NewWDA(baseURL string) *WDA {
@@ -135,13 +146,26 @@ func (w *WDA) Screenshot() (image.Image, error) {
 	return img, err
 }
 
-// Drag gửi một chuỗi W3C pointer actions: chạm, giữ, di chuyển từng bước, thả.
+// ToPoints đổi pixel ảnh chụp sang point của WDA.
+func (w *WDA) ToPoints(p Point) Point {
+	if w.scale == 0 {
+		return p
+	}
+	return Point{X: p.X / w.scale, Y: p.Y / w.scale}
+}
+
+// Drag kéo ngón tay qua các điểm (pixel ảnh chụp). Kiểu W3C đi qua từng điểm,
+// mỗi bước stepMs; kiểu XCTest chỉ dùng điểm đầu và cuối, đi hết đường trong
+// khoảng (số điểm - 1) × stepMs.
 func (w *WDA) Drag(path []Point, holdMs, stepMs int) error {
 	if w.session == "" || w.scale == 0 {
 		return fmt.Errorf("chưa Connect")
 	}
 	if len(path) < 2 {
 		return fmt.Errorf("cần ít nhất 2 điểm")
+	}
+	if w.DragMode == DragXCTest {
+		return w.dragXCTest(path, holdMs, stepMs)
 	}
 	pt := func(p Point) (int, int) { return int(p.X/w.scale + 0.5), int(p.Y/w.scale + 0.5) }
 	x0, y0 := pt(path[0])
@@ -163,6 +187,27 @@ func (w *WDA) Drag(path []Point, holdMs, stepMs int) error {
 		"actions":    acts,
 	}}}
 	_, err := w.do("POST", "/session/"+w.session+"/actions", body)
+	return err
+}
+
+func (w *WDA) dragXCTest(path []Point, holdMs, stepMs int) error {
+	a, b := w.ToPoints(path[0]), w.ToPoints(path[len(path)-1])
+	dist := math.Hypot(b.X-a.X, b.Y-a.Y)
+	dur := float64((len(path)-1)*stepMs) / 1000
+	if dur <= 0 {
+		dur = 0.2
+	}
+	vel := dist / dur // point/giây
+	if vel < 50 {
+		vel = 50
+	}
+	body := map[string]any{
+		"fromX": a.X, "fromY": a.Y, "toX": b.X, "toY": b.Y,
+		"pressDuration": float64(holdMs) / 1000,
+		"holdDuration":  float64(holdMs) / 1000,
+		"velocity":      vel,
+	}
+	_, err := w.do("POST", "/session/"+w.session+"/wda/pressAndDragWithVelocity", body)
 	return err
 }
 

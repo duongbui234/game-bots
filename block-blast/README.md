@@ -105,7 +105,7 @@ go run ./block-blast/cmd/solve -img block-blast/vision/testdata/pink_61287.png
 Test: `testdata/pink_61287.png` (theme hồng) đọc đúng bàn + 3 khối (S dọc, I5 dọc, I4 dọc), cả khi phóng to/thu nhỏ ảnh ~0.66x và ~2x.
 
 Chưa kiểm được, cần thêm ảnh:
-- Theme khác (nền xanh mặc định, theme tối): ngưỡng `BgDist` 20 và chroma có thể phải chỉnh.
+- Theme khác ngoài hồng và xanh lá (đã có ảnh test cả hai; theme xanh lá chụp từ WDA trên iPhone thật, 1206x2622): ngưỡng `BgDist` 20 và chroma có thể phải chỉnh.
 - Khay có slot trống (đã đặt 1-2 khối) và khối 3x3 / 1x5 ngang trong khay (kiểm tỉ lệ 0.455 và việc chia 3 slot).
 - Lúc đang có hiệu ứng combo/clear hoặc khối đang được kéo: nên chờ animation xong mới chụp.
 - Ảnh chụp thật từ WDA (độ phân giải gốc), vì ảnh này là bản đã thu nhỏ 588x1280.
@@ -119,7 +119,7 @@ Mỗi vòng:
 2. Đọc bàn + khối còn trong khay, so với lần trước để biết khối vừa đặt có rơi đúng ô dự tính không.
 3. Giải với các khối còn lại, kéo **một** khối, chờ `-wait`, quay lại bước 1. Kéo từng khối một rồi đọc lại nên nếu khối rơi lệch, bot đi tiếp từ bàn thật.
 
-Khối rơi lệch thì bot thấy nó lệch mấy hàng/cột và tự sửa độ lệch kéo (`-auto-offset`, bật sẵn). Khối không rơi (thả ra ngoài, kéo không ăn) thì đếm lỗi; `-max-mismatch` lần liên tiếp thì dừng. Dừng khi: không còn khối nào đặt được, màn hình không đọc được (hộp thoại game over, quảng cáo), khay trống quá lâu, đủ `-max-moves`, lỗi WDA, hoặc Ctrl+C. Mỗi lần dừng bất thường hay khối rơi sai, ảnh màn hình được lưu vào `debug/`.
+Khối rơi lệch thì bot thấy nó lệch mấy hàng/cột và tự sửa độ lệch kéo (`-auto-offset`, bật sẵn). Khối không rơi (thả ra ngoài bàn, hoặc kéo không ăn) thì bot dò: đặt khối vào giữa bàn, thử độ lệch dọc 0, -2, -4, +2 ô; dò hết vẫn không rơi thì dừng và gợi ý đổi kiểu kéo (`-drag-mode xctest` dùng lệnh `/wda/pressAndDragWithVelocity` của WDA thay cho W3C actions). Tắt `-auto-offset` thì `-max-mismatch` lần hỏng liên tiếp là dừng. Dừng khi: không còn khối nào đặt được, màn hình không đọc được (hộp thoại game over, quảng cáo), khay trống quá lâu, đủ `-max-moves`, lỗi WDA, hoặc Ctrl+C. Mỗi lần dừng bất thường hay khối rơi sai, ảnh màn hình được lưu vào `debug/`.
 
 ```bash
 go run ./block-blast/cmd/play -dry-run        # chỉ gợi ý: bạn tự kéo, bot đọc lại và gợi ý tiếp

@@ -3,6 +3,7 @@
 //	wdactl -wda http://localhost:8100 ping
 //	wdactl shot board.png          # lưu ảnh chụp (dùng làm dữ liệu cho phần vision)
 //	wdactl drag 300 2100 600 900   # kéo thử theo pixel ảnh chụp
+//	wdactl -mode xctest -hold 300 -after after.png drag 300 2100 600 900
 package main
 
 import (
@@ -18,6 +19,11 @@ import (
 
 func main() {
 	url := flag.String("wda", "http://localhost:8100", "địa chỉ WebDriverAgent")
+	mode := flag.String("mode", wda.DragW3C, "kiểu kéo: w3c hoặc xctest")
+	hold := flag.Int("hold", 80, "giữ ở đầu/cuối đường kéo (ms)")
+	step := flag.Int("step", 15, "thời gian mỗi bước (ms)")
+	steps := flag.Int("steps", 12, "số bước")
+	after := flag.String("after", "", "drag: chụp màn hình sau khi kéo, lưu vào file này")
 	flag.Parse()
 	args := flag.Args()
 	if len(args) == 0 {
@@ -25,6 +31,7 @@ func main() {
 		os.Exit(2)
 	}
 	w := wda.NewWDA(*url)
+	w.DragMode = *mode
 	t0 := time.Now()
 	check(w.Connect())
 	switch args[0] {
@@ -57,9 +64,19 @@ func main() {
 			v[i] = x
 		}
 		a, b := wda.Point{X: v[0], Y: v[1]}, wda.Point{X: v[2], Y: v[3]}
-		path := append([]wda.Point{a}, wda.Interpolate(a, b, 12)...)
-		check(w.Drag(path, 80, 15))
-		fmt.Println("đã kéo")
+		path := append([]wda.Point{a}, wda.Interpolate(a, b, *steps)...)
+		check(w.Drag(path, *hold, *step))
+		pa, pb := w.ToPoints(a), w.ToPoints(b)
+		fmt.Printf("đã kéo (%s): (%.0f,%.0f) -> (%.0f,%.0f) point\n", *mode, pa.X, pa.Y, pb.X, pb.Y)
+		if *after != "" {
+			time.Sleep(500 * time.Millisecond)
+			img, err := w.Screenshot()
+			check(err)
+			f, err := os.Create(*after)
+			check(err)
+			defer f.Close()
+			check(png.Encode(f, img))
+		}
 	default:
 		check(fmt.Errorf("lệnh lạ: %s", args[0]))
 	}

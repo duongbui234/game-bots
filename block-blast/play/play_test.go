@@ -80,16 +80,69 @@ func TestLoopAutoCorrectsOffset(t *testing.T) {
 	}
 }
 
-// Kéo không ăn nhiều lần liên tiếp: dừng, lưu ảnh.
-func TestLoopStopsOnRepeatedMismatch(t *testing.T) {
+// Kéo không ăn (khối không nhấc lên): dò hết các độ lệch rồi dừng, lưu ảnh
+// trước/sau mỗi lần kéo hỏng.
+func TestLoopStopsWhenDragNeverPicksUp(t *testing.T) {
 	f := newFakePhone(1)
 	f.failDrags = 100
-	l, log := newTestLoop(t, f, func(c *Config) { c.MaxMismatch = 3 })
+	l, log := newTestLoop(t, f, nil)
 	st := l.Run(context.Background())
-	if st.Reason != ReasonMismatch || st.Moves != 3 || f.placements != 0 {
-		t.Fatalf("dừng vì %q sau %d lượt\n%s", st.Reason, st.Moves, log)
+	want := 1 + len(l.Cfg.ProbeOffsets)
+	if st.Reason != ReasonMismatch || st.Moves != want || f.placements != 0 {
+		t.Fatalf("dừng vì %q sau %d lượt (muốn %d)\n%s", st.Reason, st.Moves, want, log)
 	}
 	mustExist(t, st.Saved)
+	files, _ := os.ReadDir(l.Cfg.DebugDir)
+	before := 0
+	for _, f := range files {
+		if strings.Contains(f.Name(), "before") {
+			before++
+		}
+	}
+	if before != want {
+		t.Fatalf("lưu %d ảnh trước khi kéo, muốn %d", before, want)
+	}
+}
+
+// Không có -auto-offset: kéo hỏng MaxMismatch lần liên tiếp thì dừng.
+func TestLoopStopsOnRepeatedMismatchWithoutProbe(t *testing.T) {
+	f := newFakePhone(1)
+	f.failDrags = 100
+	l, log := newTestLoop(t, f, func(c *Config) { c.AutoOffset = false; c.MaxMismatch = 3 })
+	st := l.Run(context.Background())
+	if st.Reason != ReasonMismatch || st.Moves != 3 {
+		t.Fatalf("dừng vì %q sau %d lượt\n%s", st.Reason, st.Moves, log)
+	}
+}
+
+// Game vẽ khối cao hơn ngón tay 3 ô, bot tưởng 0: khối nhắm sát mép trên rơi ra
+// ngoài bàn. Bot phải dò bằng cách đặt vào giữa bàn, tìm ra độ lệch rồi chơi tiếp.
+func TestLoopProbesUnknownOffset(t *testing.T) {
+	f := newFakePhone(1)
+	f.trueOffset = wda.Point{X: 0, Y: -3 * fCell()}
+	// bot sẽ muốn đặt O3 sát mép trên (rơi ra ngoài)
+	b, _ := engine.ParseBoard(`
+........
+........
+........
+........
+######..
+........
+........
+........`)
+	f.state.Board = uint64(b)
+	f.hand = engine.Hand{f.set.ByName["O3"], f.set.ByName["O3"], f.set.ByName["I5v"]}
+	l, log := newTestLoop(t, f, func(c *Config) { c.MaxMoves = 12 })
+	st := l.Run(context.Background())
+	if st.Reason != ReasonMaxMoves {
+		t.Fatalf("dừng vì %q\n%s", st.Reason, log)
+	}
+	if st.Offset != (wda.Point{X: 0, Y: -3}) {
+		t.Fatalf("độ lệch = %+v, muốn (0,-3)\n%s", st.Offset, log)
+	}
+	if !strings.Contains(log.String(), "dò") {
+		t.Fatalf("không dò độ lệch:\n%s", log)
+	}
 }
 
 // Khay có khối nhưng không khối nào vừa: game over, lưu ảnh.

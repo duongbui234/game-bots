@@ -23,6 +23,39 @@ func load(t *testing.T, path string) image.Image {
 	return img
 }
 
+// Ảnh chụp từ WDA trên iPhone thật (theme xanh lá, 1206x2622, điểm 5226): ô trống
+// sáng màu, khác hẳn theme hồng.
+func TestParseGreen5226(t *testing.T) {
+	set := engine.NewPieceSet(engine.DefaultShapes)
+	res, err := Parse(load(t, "testdata/green_5226.png"), set, DefaultParams())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := engine.ParseBoard(`
+........
+........
+........
+........
+######..
+........
+.#######
+........`)
+	if res.Board != uint64(want) {
+		t.Fatalf("bàn sai:\n%s", engine.Board(res.Board))
+	}
+	for i, n := range [3]string{"O3", "O3", "I5v"} {
+		if res.Pieces[i] == nil || res.Pieces[i].Name != n {
+			t.Errorf("slot %d: muốn %s, đọc được %q", i, n, res.PieceArt[i])
+		}
+	}
+	// tâm khay đo tay trên ảnh: khoảng (250, 2005), (607, 2005), (960, 2005)
+	for i, x := range []float64{250, 607, 960} {
+		if d := res.Slots[i].X - x; d < -15 || d > 15 || res.Slots[i].Y < 1980 || res.Slots[i].Y > 2030 {
+			t.Errorf("slot %d ở %+v", i, res.Slots[i])
+		}
+	}
+}
+
 // Ảnh thật đầu tiên (theme hồng, 588x1280, điểm 61287).
 func TestParsePink61287(t *testing.T) {
 	set := engine.NewPieceSet(engine.DefaultShapes)

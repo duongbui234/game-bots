@@ -32,6 +32,11 @@ func fakeWDA(t *testing.T, gotActions *map[string]any) *httptest.Server {
 		_ = json.Unmarshal(b, gotActions)
 		json.NewEncoder(w).Encode(map[string]any{"value": nil})
 	})
+	mux.HandleFunc("/session/S1/wda/pressAndDragWithVelocity", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, gotActions)
+		json.NewEncoder(w).Encode(map[string]any{"value": nil})
+	})
 	return httptest.NewServer(mux)
 }
 
@@ -56,5 +61,27 @@ func TestWDAConnectAndDrag(t *testing.T) {
 	}
 	if seq[len(seq)-1].(map[string]any)["type"] != "pointerUp" {
 		t.Fatal("phải kết thúc bằng pointerUp")
+	}
+}
+
+func TestWDADragXCTest(t *testing.T) {
+	var body map[string]any
+	srv := fakeWDA(t, &body)
+	defer srv.Close()
+	w := NewWDA(srv.URL)
+	w.DragMode = DragXCTest
+	if err := w.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	// 300 pixel = 100 point, 12 bước × 25ms = 0.3s => 333 point/giây
+	path := append([]Point{{300, 2100}}, Interpolate(Point{X: 300, Y: 2100}, Point{X: 300, Y: 1800}, 12)...)
+	if err := w.Drag(path, 150, 25); err != nil {
+		t.Fatal(err)
+	}
+	if body["fromX"].(float64) != 100 || body["fromY"].(float64) != 700 || body["toY"].(float64) != 600 {
+		t.Fatalf("toạ độ sai: %v", body)
+	}
+	if body["pressDuration"].(float64) != 0.15 || int(body["velocity"].(float64)) != 333 {
+		t.Fatalf("thời gian/vận tốc sai: %v", body)
 	}
 }
